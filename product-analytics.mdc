@@ -1,0 +1,92 @@
+---
+description: Vendor-agnostic event-tracking convention; PostHog as the day-0 default (analytics + feature flags in one SDK), Firebase Analytics as the ADR-gated alternative.
+alwaysApply: true
+---
+
+# Product analytics & feature flags
+
+**Primary source:** none. App Store Connect's own "App Analytics" is
+view-only with no custom event API — unlike logging (`os.Logger`) or
+networking (`URLSession`), there is no Apple-native primary source for
+custom product-event tracking. This module's guidance is the third-party
+SDK convention itself.
+
+**Why this is a day-0 module, not ADR-gated:** almost every production app
+tracks product usage from day one — this is nearly as universal as crash
+reporting (`logging-observability.mdc`), which is also a day-0 module. The
+genuinely open question is **which vendor**, not **whether to track at
+all** — that question is answered below with a default, and the vendor
+choice itself remains ADR-gated (`ios-adr.mdc` trigger #3) if a team wants
+to change it.
+
+## Default: PostHog
+
+PostHog is the default because it combines product analytics, feature
+flags, and session replay in a single SDK — avoiding the SDK-bloat and
+user-id-stitching problems of running separate analytics, feature-flag,
+and session-replay vendors. It is open source, self-hostable, and has a
+generous free tier.
+
+```swift
+import PostHog
+
+// Bootstrap once at launch, alongside AppLogger and CrashReporting
+let config = PostHogConfig(apiKey: Configuration.postHogAPIKey)
+PostHogSDK.shared.setup(config)
+```
+
+**ADR-gated alternative:** Firebase Analytics, when a team is already
+Firebase-anchored for auth/push/Crashlytics and wants to avoid adding a
+second vendor ecosystem. Document the trade-off (Firebase's feature-flag
+story is a separate product, Remote Config, and it lacks session replay)
+in the ADR.
+
+## Event-tracking convention (vendor-agnostic)
+
+Route every analytics call through a thin `AnalyticsClient` protocol —
+same posture as `APIClient` (`networking-api-client.mdc`) — so the vendor
+is swappable behind one seam if an ADR changes it later:
+
+```swift
+protocol AnalyticsClient: Sendable {
+    func track(_ event: AnalyticsEvent)
+    func isFeatureEnabled(_ flag: FeatureFlag) -> Bool
+}
+```
+
+- **Event names** are a closed enum (`AnalyticsEvent`), not free-form
+  strings scattered across features — prevents typos fragmenting a funnel
+  across two slightly different event name spellings.
+- **No PII in event properties** — user ids are the vendor's anonymous/
+  pseudonymous distinct-id mechanism, not raw email addresses or names.
+  Cross-reference `privacy-permissions.mdc` before adding any new event
+  property that could be considered tracking data.
+- Feature flags are read through the same `AnalyticsClient` seam
+  (`isFeatureEnabled`), evaluated locally where the SDK supports it
+  (PostHog does) for performance — not a bespoke remote-config client
+  built separately from the analytics vendor.
+
+## Testing
+
+- `MockAnalyticsClient` (in `Tests/_Helpers/`) records tracked events for
+  assertion in unit tests — no real network calls to the analytics vendor
+  in CI.
+- Feature-flag-gated code paths are tested with both flag states via the
+  mock, not only the currently-enabled default.
+
+## Anti-patterns
+
+- **Calling the PostHog (or any vendor) SDK directly from a view or view
+  model** instead of through `AnalyticsClient`.
+- **Free-form string event names** instead of the closed `AnalyticsEvent`
+  enum.
+- **Logging PII as an event property** — see `privacy-permissions.mdc`.
+- **A second analytics/feature-flag vendor added alongside the first**
+  without an ADR and a stated reason (SDK bloat, data consistency).
+
+## Related rules
+
+- **Privacy:** `privacy-permissions.mdc`
+- **Crash reporting (a separate concern):** `logging-observability.mdc`
+- **DI:** `dependency-injection.mdc`
+- **ADR triggers:** `ios-adr.mdc`

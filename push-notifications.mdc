@@ -1,0 +1,81 @@
+---
+description: APNs registration and UserNotifications handling — fully Apple-native.
+alwaysApply: true
+---
+
+# Push & local notifications
+
+**Primary source:** the `UserNotifications` framework and APNs
+registration (`UIApplication.registerForRemoteNotifications`,
+`UNUserNotificationCenter`) — Apple-native. No third-party layer is needed
+for registration/handling itself; a crash-reporting/analytics SDK
+(`logging-observability.mdc`, `product-analytics.mdc`) may separately log
+notification-driven events, but does not own delivery.
+
+## Registration
+
+- Request notification authorization (`UNUserNotificationCenter.requestAuthorization`)
+  **at a contextually relevant moment** in the product flow, not
+  immediately on first launch — this is both an Apple HIG recommendation
+  and a privacy-permissions concern (`privacy-permissions.mdc`).
+- Register for remote notifications only after authorization is granted;
+  handle the device token callback
+  (`application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`,
+  bridged via `UIApplicationDelegateAdaptor` if needed) by forwarding the
+  token to `AuthService`/a dedicated `Core` service that registers it with
+  the backend through the standard `APIClient` — not a bespoke networking
+  path.
+- Handle registration failure
+  (`didFailToRegisterForRemoteNotificationsWithError:`) by logging via
+  `AppLogger` and leaving push-dependent features gracefully degraded, not
+  crashing or blocking the rest of the app.
+
+## Handling incoming notifications
+
+- Implement `UNUserNotificationCenterDelegate` in one place (a `Core`
+  service, not scattered across features) for both foreground presentation
+  (`willPresent`) and tap handling (`didReceive`).
+- A notification tap resolves to the same typed `AppRoute`
+  (`navigation-deep-linking.mdc`) used by Universal Links and App
+  Intents — do not build a separate navigation path just for
+  notification-originated deep links.
+- **Silent/background push** (content-available) triggers a background
+  refresh through the same `APIClient`/`BGTaskScheduler` path as
+  `app-lifecycle-background.mdc` — it does not bypass the app's normal
+  data-loading services.
+
+## Notification categories & actions
+
+- Declare interactive notification categories/actions
+  (`UNNotificationCategory`) in one place at app launch, alongside
+  `UNUserNotificationCenter` delegate setup — not ad hoc per feature that
+  happens to send a notification.
+
+## Local notifications
+
+- Local notifications (reminders, timers) go through the same
+  `UNUserNotificationCenter` API as remote ones; do not introduce a
+  separate local-notification abstraction.
+
+## Testing
+
+- Token-registration and notification-routing logic (delegate methods →
+  `AppRoute`) are unit-testable by constructing `UNNotification`/response
+  objects directly — no real push infrastructure needed for this.
+- End-to-end delivery (an actual push arriving) is verified manually per
+  release, documented in `Tests/README.md` — this is not part of the
+  automated CI suite (no CI environment can receive a real APNs push).
+
+## Anti-patterns
+
+- **Requesting notification permission on first launch** before the user
+  has any context for why the app wants to notify them.
+- **A second, bespoke deep-link resolver** for notification taps instead of
+  reusing the shared `AppRoute` resolution from `navigation-deep-linking.mdc`.
+
+## Related rules
+
+- **Deep linking:** `navigation-deep-linking.mdc`
+- **Background execution:** `app-lifecycle-background.mdc`
+- **Privacy/permission prompts:** `privacy-permissions.mdc`
+- **Networking:** `networking-api-client.mdc`

@@ -1,0 +1,109 @@
+---
+description: SwiftUI @Environment as the DI idiom; swift-dependencies extends it outside the view layer.
+alwaysApply: true
+---
+
+# Dependency injection
+
+**Primary source:** SwiftUI's own `@Environment`/`EnvironmentKey` pattern —
+Apple's native DI idiom, used throughout Apple's own frameworks
+(`\.colorScheme`, `\.dismiss`, etc.).
+
+**Community layer:** `swift-dependencies` (Point-Free) extends the same
+idiom outside the view layer — services, view models, and background tasks
+that don't have access to a SwiftUI `Environment` still need the same
+override/testability story. It is built on Swift Concurrency task-locals,
+not reflection or a service-locator container.
+
+## Design principle
+
+**One DI style for the whole app.** Every `Core` service is declared as a
+`DependencyKey` once; every consumer — view model, another service, a
+background task — reads it via `@Dependency`. There is no second,
+competing DI mechanism (no hand-rolled singleton container, no
+`ServiceLocator.shared`).
+
+## Declaring a dependency
+
+```swift
+struct APIClientKey: DependencyKey {
+    static let liveValue: APIClient = LiveAPIClient()
+    static let testValue: APIClient = MockAPIClient()
+}
+
+extension DependencyValues {
+    var apiClient: APIClient {
+        get { self[APIClientKey.self] }
+        set { self[APIClientKey.self] = newValue }
+    }
+}
+```
+
+## Consuming a dependency
+
+```swift
+@Observable
+final class SystemStatusViewModel {
+    @ObservationIgnored
+    @Dependency(\.apiClient) private var apiClient
+    @ObservationIgnored
+    @Dependency(\.logger) private var logger
+
+    func load() async {
+        do {
+            let status = try await apiClient.request(SystemStatusEndpoint())
+            logger.info("Loaded system status")
+        } catch {
+            logger.error("Failed to load system status: \(error)")
+        }
+    }
+}
+```
+
+## Overriding for tests and previews
+
+```swift
+// Unit test
+let viewModel = withDependencies {
+    $0.apiClient = .mock(returning: .success(fixtureStatus))
+} operation: {
+    SystemStatusViewModel()
+}
+
+// SwiftUI preview
+#Preview {
+    SystemStatusView()
+        .environment(\.apiClientOverride, .mock(returning: .success(fixtureStatus)))
+}
+```
+
+## Construction rules
+
+- **Every `Core` service** (`APIClient`, `AuthService`, `AppLogger`,
+  persistence store, analytics client) is a `DependencyKey`. No exceptions
+  for "simple" services — consistency is the point.
+- **`liveValue`** is the real, production-shaped implementation — never a
+  stub. **`testValue`** (or `previewValue`) is a lightweight mock —
+  see `networking-api-client.mdc` for the `APIClient` mock shape.
+- **View models never construct their own dependencies** with `= LiveAPIClient()` defaults in the initializer — always resolve through `@Dependency`, even in the default case, so tests can override.
+- **Settings/configuration** (base URLs, feature flags) are read once at
+  app launch into a `Configuration` value type, itself exposed as a
+  `DependencyKey` — not scattered `ProcessInfo.processInfo.environment`
+  reads throughout the codebase.
+
+## Anti-patterns
+
+- **`static let shared` singletons** on `Core` services, accessed directly
+  instead of through `@Dependency` — defeats testability and preview
+  overrides.
+- **Passing dependencies through 3+ levels of initializers** ("dependency
+  drilling") instead of resolving via `@Dependency` at the point of use.
+- **A second DI framework** (Factory, Needle, Swinject) introduced without
+  an ADR (`ios-adr.mdc` trigger #3) — `swift-dependencies` is the
+  constitution default.
+
+## Related rules
+
+- **Architecture:** `architecture-swiftui-state.mdc`
+- **Networking mocks:** `networking-api-client.mdc`
+- **ADR triggers:** `ios-adr.mdc`

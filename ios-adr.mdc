@@ -1,0 +1,109 @@
+---
+description: Which iOS decisions require an ADR, the ADR template, and the growth path for ADR-gated features (StoreKit, widgets, extensions).
+alwaysApply: true
+---
+
+# iOS architecture decision records
+
+**Rationale:** mobile ships to end-user devices you cannot patch on demand.
+The *why* behind an architecture or SDK choice is what keeps a two-year-old
+app maintainable after the person who chose Alamofire over raw URLSession,
+or MVVM-C over TCA for one screen, has moved on.
+
+## ADR triggers (mandatory)
+
+An ADR is required for any of:
+
+1. Deviating from the default **architecture** (MVVM-C) for a specific
+   screen or feature — e.g. adopting TCA for a genuinely complex,
+   deterministic state machine (`architecture-swiftui-state.mdc`)
+2. Adopting **Core Data instead of SwiftData** for a new feature, or
+   introducing CloudKit sync (`persistence.mdc`)
+3. Adding **any new third-party SDK** not already named as the default in
+   these rules — a new analytics vendor, a new crash reporter, a second
+   networking library, a DI framework other than `swift-dependencies`
+4. Enabling **StoreKit/IAP**, **Widgets/Live Activities/App Clips**, or a
+   **Share/Notification/Content extension** target for the first time
+5. Any **minimum iOS version** or **Swift language mode** change from the
+   constitution default (iOS 17+, Swift 6 strict concurrency)
+6. Introducing a **watchOS or visionOS** companion target — this also
+   requires confirming whether it belongs in this repo at all or needs its
+   own rules pairing (see README "Explicitly out of scope")
+7. Any **security-baseline or privacy-permissions exception** (with expiry
+   date) — e.g. disabling App Transport Security for a specific domain
+8. Changing the **module boundary** in `Project.swift` (new Tuist target,
+   new package dependency graph edge) once the app has grown past the
+   single-module default
+
+Not ADR-worthy: adding a new screen inside an existing feature module using
+the default architecture, adding a new endpoint to the existing
+`APIClient`, patch bumps to existing dependencies, new SwiftUI views that
+are pure spec implementation with no alternatives weighed.
+
+## Override contract
+
+Any ADR that overrides a constitution default must:
+
+1. **Cite the specific product-spec requirement forcing it.** "We prefer
+   TCA" is not a requirement; it fails review. "This screen's undo/redo
+   wizard has 12 interdependent state transitions the product spec requires
+   to be exactly reproducible" is.
+2. **Carry a review/expiry date** for exceptions (security-baseline,
+   privacy-permissions) — permanent, un-reviewed exceptions don't exist.
+
+## Template (`docs/specification/adr/NNNN-<slug>.md`)
+
+```markdown
+# ADR-NNNN: <decision>
+Status: Proposed | Accepted | Superseded by ADR-MMMM
+Date: YYYY-MM-DD    Deciders: <names>
+
+## Context
+<constraint driving the decision: product requirement, performance budget,
+platform limitation>
+
+## Options considered
+| Option | Effort | Maintenance burden | Risk | Notes |
+|---|---|---|---|---|
+
+## Decision
+
+## Consequences
+<migration path, rollback story, what becomes harder>
+```
+
+## Rules
+
+1. **Skills and agents propose, humans accept.** Generated ADRs are born
+   `Status: Proposed` with the options table filled in; a human fills gaps,
+   decides, and flips to Accepted.
+2. **ADR and the implementation land in the same PR.** An accepted ADR with
+   no implementation, or a new SDK/architecture deviation with no ADR, both
+   fail review.
+3. **ADRs are append-only.** Wrong decisions get superseded, never edited —
+   the history *is* the value.
+
+## Growth path for ADR-gated features
+
+StoreKit/IAP, Widgets/Live Activities/App Clips, and Share/Notification
+extensions are not "missing" from this constitution — they are
+intentionally deferred until a product initiative needs one. When that
+happens:
+
+1. Raise an ADR using the template above, scoped to the specific feature
+   (e.g. "Adopt StoreKit 2 for subscription tier X")
+2. The ADR itself carries the convention for that repo (naming, target
+   membership, testing approach) — it does not need a new `.mdc` module
+3. If the same pattern recurs across a second consumer app, propose a
+   scoped `.mdc` module upstream in `ios-swift-rules` via PR, following the
+   same review process as any other rule change
+
+This mirrors how `terraform-infra-rules` gates flavor/topology decisions
+through `infra-adr.mdc` rather than hard-coding one answer for every
+consumer, and keeps the constitution from bloating with capabilities most
+apps never touch.
+
+## Related rules
+
+- **Architecture default:** `architecture-swiftui-state.mdc`
+- **SDD workflow:** `spec-driven-development.mdc`

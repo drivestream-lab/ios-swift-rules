@@ -1,0 +1,68 @@
+---
+description: View decomposition conventions — SwiftUI is the recommended UI framework; no business logic in View bodies.
+alwaysApply: true
+---
+
+# SwiftUI composition
+
+**Primary source:** SwiftUI — Apple's recommended UI framework ("SwiftUI
+first" in every WWDC UI session since 2019). UIKit interop is a
+documented, ADR-gated escape hatch (`ios-adr.mdc`) for camera/AR/legacy
+capabilities SwiftUI doesn't yet cover well — not the default.
+
+**Community layer:** view decomposition conventions below are this
+constitution's own pattern, not a third-party library.
+
+## View decomposition
+
+- A `View`'s `body` should read as a small tree of named subviews, not a
+  single large expression with deep nesting. If a `body` needs a comment
+  to explain a section, extract that section into its own `View`.
+- Extract a subview when: it's reused, it has its own meaningful state, or
+  the parent `body` is hard to scan at a glance — not purely by line count.
+- **Views own layout and presentation only.** Data loading, formatting
+  logic beyond trivial display formatting, and business rules belong in
+  the view model (`architecture-swiftui-state.mdc`) or a `Core` service.
+
+## State ownership
+
+- `@State` for view-local, UI-only state (is a sheet presented, text field
+  contents before submission).
+- `@Observable` view model (via `@State private var viewModel = ...` at
+  the owning view, `@Environment` for shared ones) for anything involving
+  async work, business rules, or state shared across more than one view.
+- **Do not** duplicate state between a view and its view model — the view
+  model is the single source of truth once one exists for that screen.
+
+## Reusable components
+
+- Shared, presentation-only components (buttons, cards, empty/error
+  states) live in `DesignSystem/`, styled from the semantic tokens defined
+  in `design-tokens-accessibility.mdc` — not re-implemented per feature.
+- A reusable component takes data and closures as parameters; it does not
+  reach into `Core` services or `@Dependency` itself — only screen-level
+  views/view models do that.
+
+## Previews
+
+- Every non-trivial `View` ships a `#Preview` using mock data
+  (`dependency-injection.mdc`'s `testValue`/mock pattern) — previews are
+  part of day-0 quality, not an afterthought, since they're the fastest
+  feedback loop Xcode offers.
+
+## Anti-patterns
+
+- **Massive View bodies** with inline `ForEach`, conditional logic, and
+  formatting all in one expression.
+- **Business logic in a `View`'s `body` or button action closure** (e.g.
+  parsing a response, deciding retry logic) instead of delegating to the
+  view model.
+- **`AnyView` as a default type-erasure habit** — restructure with
+  `@ViewBuilder` or a concrete enum of view states instead; reserve
+  `AnyView` for genuine heterogeneous-type cases.
+
+## Related rules
+
+- **Architecture:** `architecture-swiftui-state.mdc`
+- **Design tokens:** `design-tokens-accessibility.mdc`
+- **Localization:** `no-hardcoded-strings.mdc`

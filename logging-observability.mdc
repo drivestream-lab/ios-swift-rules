@@ -1,0 +1,91 @@
+---
+description: One root os.Logger + @TaskLocal correlation id + MetricKit performance signals; Sentry for crash reporting and off-device log shipping. No ad-hoc print()/os_log() at call sites.
+alwaysApply: true
+---
+
+# Logging & observability
+
+**Primary source:** `os.Logger`/Unified Logging (privacy-redacted by
+default, integrated with Console.app and Instruments) for on-device
+structured logging, plus MetricKit for aggregated performance/battery
+signals — both Apple-native.
+
+**Community layer:** Sentry (or Crashlytics/Datadog as an ADR-gated
+alternative) for crash reporting and off-device log shipping, since
+`os.Logger` output never leaves the device on its own. This mirrors
+`python-fastapi-foundation`'s real `TelemetryService` (OpenTelemetry) — a
+production capability shipped on day 0, not a stub. OpenTelemetry Swift is
+an ADR-gated option if trace correlation with a backend's OTEL pipeline is
+required (`ios-adr.mdc`).
+
+## Central API
+
+- One `AppLogger` bootstrap, called once at launch in `App/`, wraps
+  `os.Logger` with per-subsystem categories
+  (`Logger(subsystem: bundleID, category: "networking")`, etc.) — mirrors
+  the "one root logger, contextual child loggers" pattern from
+  `python-services-rules`' `logging-loguru.mdc` and `nextjs-bff-rules`'
+  `lib/logging.ts`.
+- Every `Core` service and view model gets its logger through
+  `@Dependency(\.logger)` (`dependency-injection.mdc`) — never a
+  freestanding `print()` or a locally constructed `Logger` instance.
+
+## Correlation propagation
+
+- A `@TaskLocal correlationId` is set once per significant user action
+  (screen appearance, button tap that triggers a flow) and read by every
+  log call and outgoing API request during that scope — the direct Swift
+  analog of Python's `contextvars` and the Next.js BFF's
+  `root.child({ correlationId })`.
+- `networking-api-client.mdc`'s `CorrelationIdAdapter` reads the same
+  `@TaskLocal` value, so a single id ties a client-side log line to the
+  exact backend request it caused.
+
+## Log levels and privacy
+
+- Use `os.Logger`'s levels deliberately: `.debug` for verbose
+  development-only detail, `.info` for normal operational events,
+  `.error` for recoverable failures, `.fault` for programmer errors that
+  indicate a bug.
+- **Never log tokens, passwords, or full PII payloads** — use `os.Logger`'s
+  privacy annotations (`"\(userID, privacy: .private)"`) for any value
+  that could identify a user, so it's redacted in production log
+  collection but visible during local debugging via Console.app.
+- Structured fields (ids, counts, statuses) are passed as **named
+  interpolations**, not concatenated into the message string — keeps log
+  lines queryable once shipped off-device via Sentry breadcrumbs.
+
+## Crash reporting & off-device shipping
+
+- `CrashReporting.swift` bootstraps Sentry (or the ADR-approved
+  alternative) at launch, alongside `AppLogger` — both are part of the
+  day-0 `App/` composition root, not added later.
+- Non-fatal but noteworthy errors (a failed background sync, a repeated
+  API failure) are captured as Sentry breadcrumbs/messages, not just
+  logged locally where nobody sees them until a user files a support
+  ticket.
+- Crash reporting must respect App Tracking Transparency and the privacy
+  manifest (`privacy-permissions.mdc`) — it collects diagnostic data, not
+  cross-app tracking data, and is declared accordingly.
+
+## Performance signals (MetricKit)
+
+- Subscribe to `MXMetricManager` for launch time, hang rate, and battery
+  metrics; forward summarized signals to the crash-reporting/observability
+  vendor rather than building a bespoke performance-metrics pipeline.
+
+## Anti-patterns
+
+- **`print()`/`debugPrint()` in shipped code** — always `AppLogger` /
+  `os.Logger`.
+- **Logging a token, password, or raw PII payload** even at `.debug` level
+  without a privacy annotation.
+- **A second, competing logging framework** introduced without an ADR
+  (`ios-adr.mdc` trigger #3).
+
+## Related rules
+
+- **Networking (correlation id origin):** `networking-api-client.mdc`
+- **DI:** `dependency-injection.mdc`
+- **Privacy:** `privacy-permissions.mdc`
+- **Product analytics (a separate concern from crash/log observability):** `product-analytics.mdc`

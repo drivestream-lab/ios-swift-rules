@@ -1,0 +1,73 @@
+---
+description: SwiftData as the default local persistence; Core Data only for legacy/complex migration; CloudKit sync is ADR-gated.
+alwaysApply: true
+---
+
+# Persistence
+
+**Primary source:** SwiftData — Apple's WWDC23+ default for new apps,
+built on the same underlying store as Core Data but with a
+`@Model`/Swift-native API.
+
+**Community layer:** none needed for the default path. Core Data is
+retained only for apps migrating an existing Core Data store, or for
+features needing Core Data capabilities SwiftData does not yet expose
+(complex migrations, certain query idioms) — via an ADR
+(`ios-adr.mdc` trigger #2).
+
+## Default: SwiftData
+
+```swift
+@Model
+final class CachedProfile {
+    @Attribute(.unique) var id: String
+    var displayName: String
+    var updatedAt: Date
+
+    init(id: String, displayName: String, updatedAt: Date) {
+        self.id = id
+        self.displayName = displayName
+        self.updatedAt = updatedAt
+    }
+}
+```
+
+- One `ModelContainer` per app, configured at launch in `App/` and exposed
+  through `DependencyValues` like any other `Core` service — not
+  constructed ad-hoc inside a view.
+- `@Model` types live in `Core/Persistence/`, not inside `Features/` — a
+  feature accesses persistence through a repository-style service, not by
+  querying `@Model` types directly from a view.
+
+## Caching vs source of truth
+
+- SwiftData is a **cache/local mirror** of server state by default, not the
+  system of record — the backend API (`networking-api-client.mdc`) is the
+  source of truth unless a feature is explicitly offline-first by product
+  requirement.
+- Cached data carries an `updatedAt`/staleness marker; views show cached
+  data immediately, then refresh from `APIClient` — never block the UI on
+  a network round trip if a reasonable cached value exists.
+
+## What stays out by default
+
+- **CloudKit sync** (`ModelContainer` with a CloudKit configuration) is
+  ADR-gated — it's a real product decision (conflict resolution, account
+  state handling) most apps don't need on day one.
+- **Complex Core Data migrations** carried over from a legacy app are
+  handled case by case in an ADR, not pre-emptively supported by this
+  constitution.
+
+## Testing
+
+- Unit tests use an in-memory `ModelContainer`
+  (`ModelConfiguration(isStoredInMemoryOnly: true)`) — never the real
+  on-disk store.
+- Persistence-layer tests live alongside the service that owns the
+  `ModelContainer`, not scattered across feature tests.
+
+## Related rules
+
+- **DI:** `dependency-injection.mdc`
+- **Networking (source of truth):** `networking-api-client.mdc`
+- **ADR triggers:** `ios-adr.mdc`

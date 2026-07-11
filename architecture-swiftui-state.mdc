@@ -1,0 +1,98 @@
+---
+description: SwiftUI-native state flow as the default architecture; MVVM-C naming/navigation convention on top; Clean Architecture/TCA as ADR-gated escape hatches.
+alwaysApply: true
+---
+
+# Architecture & state management
+
+**Primary source:** Apple's own SwiftUI data-flow model — `@State`,
+`@Observable`, `@Environment` — as taught in WWDC's "Data essentials in
+SwiftUI" and the `@Observable` migration guidance. Apple's own sample code
+favors minimal intermediary layers: let SwiftUI own state directly where
+possible, do not introduce a ViewModel purely out of habit.
+
+**Community layer:** MVVM-C naming and navigation conventions layered on
+top of Apple's model, for team consistency across features. Clean
+Architecture or TCA remain valid, ADR-gated escape hatches for genuinely
+complex, deterministic state machines — never the default.
+
+## Default: SwiftUI-native state, MVVM-C naming
+
+```swift
+@Observable
+final class LoginViewModel {
+    private(set) var state: LoginState = .idle
+    private let authService: AuthService
+
+    init(authService: AuthService = Dependencies.authService) {
+        self.authService = authService
+    }
+
+    func submit(email: String, password: String) async {
+        state = .loading
+        do {
+            try await authService.login(email: email, password: password)
+            state = .success
+        } catch {
+            state = .failed(error)
+        }
+    }
+}
+
+struct LoginView: View {
+    @State private var viewModel = LoginViewModel()
+    // ...
+}
+```
+
+- **View models own presentation state and orchestration**, not business
+  logic that belongs in a `Core` service (`AuthService`, `APIClient`).
+- **Views own layout**, not state derivation — computed properties on the
+  view model, not the view, decide what to render.
+- **Simple screens with no async work or derived state may skip a view
+  model entirely** and use `@State` directly in the `View` — this is the
+  Apple-recommended default, not a shortcut.
+
+## Navigation (Coordinator convention, "-C" in MVVM-C)
+
+- One `NavigationStack` per tab/flow, driven by a typed path
+  (`NavigationPath` or an enum of routes), owned by a lightweight
+  Coordinator/Router object per flow — not by individual views pushing
+  each other directly.
+- Deep-link entry points resolve to the same typed route enum — see
+  `navigation-deep-linking.mdc`.
+
+## When MVVM-C is not enough (ADR-gated)
+
+Adopt Clean Architecture (strict Entities → Use Cases → Interface Adapters
+→ Frameworks layering) or TCA (Point-Free's reducer-as-state-machine model)
+only when a specific screen's product spec requires deterministic,
+exhaustively-testable state transitions (e.g. a multi-step wizard with
+undo/redo, or a trading-style real-time state machine) — and only after an
+ADR per `ios-adr.mdc` trigger #1. Do not adopt either wholesale for an
+entire app "for consistency" without that trigger.
+
+| Pattern | Default? | Trigger to adopt |
+|---|---|---|
+| SwiftUI-native + MVVM-C | Yes | N/A — starting point |
+| Clean Architecture | No | Long-lived domain needing strict layer isolation across a large team |
+| TCA | No | A specific screen's state machine must be exactly reproducible/testable |
+
+## Anti-patterns
+
+- **Massive View Controller/View** — business logic, networking calls, or
+  formatting logic inline in a `View` body. Extract to the view model or a
+  `Core` service.
+- **View model importing `SwiftUI`** — view models should be UI-framework
+  agnostic where practical (`import Observation`, not `import SwiftUI`)
+  so they remain testable without rendering.
+- **Singleton view models shared across unrelated features** — each
+  feature owns its view models; share behavior via `Core` services, not by
+  reusing a view model across features.
+
+## Related rules
+
+- **Project structure:** `project-structure-spm.mdc`
+- **DI:** `dependency-injection.mdc`
+- **Navigation:** `navigation-deep-linking.mdc`
+- **View composition:** `swiftui-composition.mdc`

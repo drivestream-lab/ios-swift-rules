@@ -1,0 +1,79 @@
+---
+description: NavigationStack + Universal Links + App Intents/Siri/Spotlight as the entry-point model — fully Apple-native.
+alwaysApply: true
+---
+
+# Navigation & deep linking
+
+**Primary source:** `NavigationStack` with a typed path, Universal Links
+(`onOpenURL`/`NSUserActivity`), and the App Intents framework for
+Siri/Spotlight/Shortcuts entry points — all Apple-native APIs. No
+third-party layer is needed here.
+
+## Typed route model
+
+Every flow's navigable destinations are a `Codable`, `Hashable` enum — not
+raw strings or view instances pushed ad hoc:
+
+```swift
+enum AppRoute: Codable, Hashable {
+    case login
+    case systemStatus
+    case detail(id: String)
+}
+```
+
+- One `NavigationStack(path: $path)` per top-level flow/tab, bound to a
+  `[AppRoute]`-typed path owned by that flow's Coordinator
+  (`architecture-swiftui-state.mdc`).
+- Pushing a screen means appending to the typed path — never constructing
+  a destination `View` directly inside a button action and passing it to
+  `NavigationLink(destination:)` for anything beyond the simplest,
+  static case.
+
+## Universal Links & deep linking
+
+- Handle incoming URLs via `.onOpenURL { url in }` at the top-level `App`
+  or root view — resolve the URL into an `AppRoute` in one place, not
+  per-feature URL parsing scattered across the codebase.
+- Universal Link domains are declared in the
+  `applinks:` associated domain entitlement; the app must handle both
+  "cold start with a pending URL" and "already running, URL arrives while
+  foregrounded" — test both paths, not just the happy warm-start case.
+- If the deep link targets an authenticated screen and the user isn't
+  logged in, route to `.login` first and replay the original destination
+  after successful auth — do not silently drop the deep link.
+
+## App Intents / Siri / Spotlight
+
+- Expose key actions (e.g. "check system status") as an `AppIntent` so they
+  work through Siri, Spotlight, and Shortcuts without a separate
+  integration per surface — this is the modern, unified entry point Apple
+  provides; do not build a bespoke `NSUserActivity`-only integration for
+  new work.
+- An `AppIntent`'s `perform()` calls the same `Core` services
+  (`APIClient`, `AuthService`) the UI uses — it does not duplicate business
+  logic.
+- Only expose intents for actions that make sense without the app's full
+  UI context (a status check, a quick action) — not every screen needs an
+  intent.
+
+## Testing
+
+- Route-resolution logic (URL → `AppRoute`, intent → `AppRoute`) is pure
+  and unit-testable without a booted simulator.
+- The critical "cold start with a pending deep link" path gets one UI test
+  using `XCUIApplication`'s launch arguments to simulate the incoming URL.
+
+## Anti-patterns
+
+- **String-keyed navigation** (`NavigationLink("Detail", value: "detail/\(id)")`
+  parsed back out of a string) instead of a typed route enum.
+- **Deep link parsing duplicated per feature** instead of one resolver.
+- **An `AppIntent` that reimplements a service call** instead of delegating
+  to the same `Core` service the UI uses.
+
+## Related rules
+
+- **Architecture (Coordinator, typed path):** `architecture-swiftui-state.mdc`
+- **App lifecycle (state restoration of the path):** `app-lifecycle-background.mdc`

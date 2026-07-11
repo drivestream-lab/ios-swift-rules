@@ -1,0 +1,78 @@
+---
+description: Privacy manifest (PrivacyInfo.xcprivacy), runtime permission request patterns, and App Tracking Transparency — all Apple-mandated since 2024.
+alwaysApply: true
+---
+
+# Privacy & permissions
+
+**Primary source:** the app privacy manifest
+(`PrivacyInfo.xcprivacy`), the standard permission-request APIs
+(`CoreLocation`, `AVCaptureDevice`, `PHPhotoLibrary`, `Contacts`, etc.), and
+App Tracking Transparency (`AppTrackingTransparency`/`ATTrackingManager`) —
+all Apple-native and, since 2024, Apple-**mandated** for App Store
+submission. No third-party layer replaces any of these.
+
+## Privacy manifest
+
+- Every target ships a `PrivacyInfo.xcprivacy` declaring: data types
+  collected, tracking domains (if any), and every use of an Apple
+  "required reason" API (e.g. `UserDefaults`, disk space APIs, active
+  keyboard APIs) with the specific approved reason code.
+- **Every third-party SDK added to the app** (Alamofire has none, but
+  Sentry/PostHog/Firebase do) must ship its own privacy manifest, or the
+  app's manifest must account for that SDK's data collection — check this
+  as part of the ADR for adding any new third-party SDK
+  (`ios-adr.mdc` trigger #3), not after App Store submission fails.
+- Keep the manifest in sync with actual behavior as features change — a
+  stale privacy manifest is an App Store rejection risk, not just a
+  compliance nicety.
+
+## Runtime permission requests
+
+- Request a permission (location, camera, photos, contacts, microphone,
+  notifications) **only at the moment the user takes an action that needs
+  it** — never speculatively at launch or on a settings screen the user
+  hasn't visited.
+- Every `Info.plist` usage-description string
+  (`NSLocationWhenInUseUsageDescription`, `NSCameraUsageDescription`, etc.)
+  explains **why in product terms**, not a generic "this app needs access
+  to your camera" — the string is user-facing and reviewed by App Store
+  review.
+- After a permission is denied, do not re-prompt via the system dialog
+  (iOS won't show it again) — offer a path to Settings
+  (`UIApplication.openSettingsURLString`) with context on why, if the
+  feature is still relevant to the user's current action.
+- Permission state (`CLAuthorizationStatus`, etc.) is read through a
+  `Core` service wrapper, not queried ad hoc from multiple features, so
+  there is one place that knows the current state and whether re-prompting
+  is appropriate.
+
+## App Tracking Transparency
+
+- If the app (or any third-party SDK it includes, e.g. an ad network or
+  certain analytics configurations) tracks the user across apps/websites
+  for advertising purposes, it **must** request ATT authorization via
+  `ATTrackingManager.requestTrackingAuthorization` before doing so — this
+  is an App Store requirement, not optional.
+- `product-analytics.mdc`'s default (PostHog) does not require ATT for
+  standard first-party product analytics (it does not track across other
+  apps/websites) — confirm this per-vendor before assuming ATT is or isn't
+  needed if the analytics vendor changes via ADR.
+- If ATT authorization is denied, the app must function correctly without
+  cross-app tracking — degrade the specific tracking-dependent feature,
+  not the whole app.
+
+## Anti-patterns
+
+- **Requesting location/camera/contacts access on first launch** before
+  the user has done anything that needs it.
+- **A generic or misleading `Info.plist` usage-description string.**
+- **Adding a third-party SDK without checking its privacy manifest and
+  required-reason API usage** before shipping.
+- **Tracking users for advertising without an ATT prompt.**
+
+## Related rules
+
+- **Push notification permission specifically:** `push-notifications.mdc`
+- **New SDK ADR trigger:** `ios-adr.mdc`
+- **Product analytics vendor:** `product-analytics.mdc`

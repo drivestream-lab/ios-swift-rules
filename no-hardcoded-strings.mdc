@@ -1,0 +1,49 @@
+---
+description: String Catalogs (.xcstrings) for all user-facing copy — fully Apple-native, no third-party layer.
+globs: "**/*.swift"
+---
+
+# Localization (no hardcoded strings)
+
+**Primary source:** String Catalogs (`.xcstrings`) — Apple's native
+localization tooling since Xcode 15, with automatic extraction of
+`String(localized:)` call sites and built-in support for pluralization and
+device-variant strings. No third-party layer is needed here.
+
+## Rule
+
+- **Every user-facing string** — labels, button titles, error messages,
+  accessibility labels — goes through `String(localized:)` (or the
+  equivalent `Text("key")` / `LocalizedStringKey` in SwiftUI) backed by the
+  app's `.xcstrings` catalog. No raw string literals in `View` bodies or
+  view models for anything a user sees.
+- Developer-facing strings — log messages (`logging-observability.mdc`),
+  internal identifiers, analytics event names (`product-analytics.mdc`) —
+  are **not** localized; do not route those through the string catalog.
+- Group related strings in the catalog by feature (a catalog per
+  `Features/<Feature>/` is fine at small scale; consolidate if catalogs
+  proliferate awkwardly) so translators and reviewers can find context.
+
+## Pluralization and variables
+
+- Use String Catalog's built-in plural/variation support
+  (`String(localized: "items_count", defaultValue: ...)` with a plural
+  rule in the catalog) instead of hand-rolled `count == 1 ? "item" : "items"`
+  conditionals scattered through view code.
+- Interpolated values use the catalog's format specifiers
+  (`%@`, `%lld`) with a comment describing what the placeholder represents
+  — not string concatenation.
+
+## Anti-patterns
+
+- **`Text("Log in")`** with a raw literal instead of a localized key.
+- **String concatenation to build a sentence** (`"Hello, " + name + "!"`)
+  instead of a single localized format string with a placeholder — breaks
+  for languages with different word order.
+- **Hardcoded plural logic** instead of the String Catalog's plural
+  variations.
+
+## Related rules
+
+- **View composition:** `swiftui-composition.mdc`
+- **Accessibility labels (also localized):** `design-tokens-accessibility.mdc`

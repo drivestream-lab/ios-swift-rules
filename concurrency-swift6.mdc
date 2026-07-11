@@ -1,0 +1,67 @@
+---
+description: Swift 6 language mode, structured concurrency, actors, and Sendable — fully Apple-native, no third-party layer.
+alwaysApply: true
+---
+
+# Concurrency (Swift 6)
+
+**Primary source:** Swift 6 language mode, structured concurrency,
+actors, and `Sendable` — Swift.org and Apple's own Swift 6 migration guide.
+No third-party layer is needed or wanted here; this is language-level, not
+library-level.
+
+## Baseline
+
+- Apps target **Swift 6 language mode with strict concurrency checking
+  enabled** (`swiftLanguageMode: .v6` in `Package.swift` / Tuist settings).
+  Do not ship with concurrency warnings suppressed via
+  `@preconcurrency import` on first-party code — that annotation is only
+  for interop with not-yet-updated third-party modules.
+- Minimum deployment target is **iOS 17** (`ios-adr.mdc` trigger #5 for any
+  deviation), which has full `@Observable`/Swift 6 runtime support.
+
+## Structured concurrency
+
+- Use `async`/`await` and `Task` groups for concurrent work — no
+  completion-handler APIs in new code, and no `DispatchQueue.global().async`
+  as a substitute for structured concurrency.
+- Prefer `async let` for a small number of known concurrent operations;
+  `withThrowingTaskGroup` for a dynamic collection of work items.
+- Child tasks are automatically cancelled when their parent scope exits —
+  design cancellation-sensitive work (network calls, file I/O) to check
+  `Task.isCancelled` or rely on `URLSession`'s native cancellation
+  propagation rather than hand-rolled cancellation flags.
+
+## Actors and Sendable
+
+- **Shared mutable state that is accessed from more than one task** is
+  isolated in an `actor`, not protected by manual locks, semaphores, or
+  `@unchecked Sendable`.
+- **`@MainActor`** annotates anything that touches UI state — SwiftUI view
+  models by convention are `@MainActor` unless a specific method is
+  explicitly off-main-actor for background work.
+- **Prefer a standard `Sendable` conformance** over `@unchecked Sendable`.
+  If a type genuinely cannot be made `Sendable` (e.g. it wraps a
+  non-Sendable third-party type), isolate it behind an actor rather than
+  suppressing the compiler.
+- **Token refresh and other single-flight async operations** (see
+  `networking-api-client.mdc`) use an `actor` to serialize concurrent
+  access — not `DispatchSemaphore`, which can deadlock under structured
+  concurrency.
+
+## Anti-patterns
+
+- **`@unchecked Sendable`** as a first response to a compiler error —
+  understand why the type isn't `Sendable` first; isolate with an actor or
+  make the contents `Sendable` instead.
+- **`DispatchQueue`/`NSLock`-based synchronization** in new code where an
+  `actor` would express the same intent more safely.
+- **Detached tasks (`Task.detached`) as a default** — structured child
+  tasks (plain `Task { }` inside an existing async context, or task
+  groups) are preferred; detached tasks skip cancellation propagation and
+  priority inheritance.
+
+## Related rules
+
+- **Networking (actor-based token refresh):** `networking-api-client.mdc`
+- **Architecture (`@MainActor` view models):** `architecture-swiftui-state.mdc`

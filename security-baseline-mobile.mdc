@@ -1,0 +1,73 @@
+---
+description: Keychain Services, LocalAuthentication (biometrics), Sign in with Apple, and App Transport Security — fully Apple-native security baseline.
+alwaysApply: true
+---
+
+# Security baseline
+
+**Primary source:** Keychain Services, `LocalAuthentication` (Face
+ID/Touch ID), Sign in with Apple, and App Transport Security — all
+Apple-native APIs. No third-party layer is needed for any of these; a
+third-party crypto or auth SDK requires an ADR (`ios-adr.mdc` trigger #3).
+
+## Session tokens
+
+- Session/auth tokens are stored **only** in the Keychain
+  (`kSecClassGenericPassword` with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`
+  or stricter) — never in `UserDefaults`/`@AppStorage`, never in a plain
+  file, never logged (`logging-observability.mdc`).
+- `KeychainTokenStore` is the single `Core` service that reads/writes
+  tokens; `AuthService` and `networking-api-client.mdc`'s `AuthAdapter`
+  consume it through that service, not by touching the Keychain API
+  directly from multiple places.
+- On logout (including the forced logout triggered by
+  `TokenRefreshRetrier`'s failure path), the token is deleted from the
+  Keychain immediately — not just cleared from in-memory state.
+
+## Biometric authentication
+
+- Use `LocalAuthentication`'s `LAContext.evaluatePolicy` for
+  Face ID/Touch ID gating (e.g. "unlock app" or "confirm sensitive
+  action") — never a custom PIN/pattern reimplementation as the primary
+  mechanism when biometrics are available.
+- Always provide a fallback (device passcode, or the app's own
+  credential flow) for devices/users without biometrics enrolled — check
+  `LAContext.canEvaluatePolicy` before offering the biometric path.
+- Biometric gating is a **local unlock check**, not a substitute for
+  server-side session validation — a biometric pass does not itself
+  refresh or validate the underlying session token.
+
+## Sign in with Apple
+
+- Where the product supports third-party sign-in at all, **Sign in with
+  Apple must be offered** alongside any other provider per App Store
+  guideline 4.8 — this is an App Store review requirement, not just a
+  style preference.
+- Handle the "hide my email" relay address case explicitly — do not assume
+  every Sign in with Apple user has a stable, real email address.
+
+## App Transport Security
+
+- Ship with App Transport Security's default (TLS 1.2+, no arbitrary
+  loads) — do not add `NSAllowsArbitraryLoads` or a domain-specific
+  exception without an ADR carrying an expiry date
+  (`ios-adr.mdc` trigger #7).
+- Certificate pinning (via Alamofire's `ServerTrustManager`) is optional
+  and ADR-gated, not a day-0 default — most apps don't need it and it adds
+  real operational risk (pin rotation) that must be weighed deliberately.
+
+## Anti-patterns
+
+- **Tokens or credentials in `UserDefaults`, `@AppStorage`, or a plain
+  file** — Keychain only.
+- **Logging a token or password**, even partially, even at `.debug` level.
+- **`NSAllowsArbitraryLoads`** added to silence an ATS warning instead of
+  fixing the underlying non-HTTPS endpoint.
+- **Biometric check as the only gate on a sensitive action**, with no
+  server-side validation backing it.
+
+## Related rules
+
+- **Networking (token injection/refresh):** `networking-api-client.mdc`
+- **Privacy permissions:** `privacy-permissions.mdc`
+- **Logging (never log secrets):** `logging-observability.mdc`

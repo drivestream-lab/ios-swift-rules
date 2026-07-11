@@ -1,0 +1,81 @@
+---
+description: Testing methodology — Swift Testing, snapshot, XCUITest, accessibility audits, and the verify/debug/test gate ladder.
+alwaysApply: true
+---
+
+# Testing & verify methodology
+
+**Primary source:** Swift Testing (Apple/Swift.org, default test framework
+since Xcode 16) for logic and view-model tests; XCTest is retained only
+where Swift Testing has no equivalent (`XCUIApplication` UI automation).
+SnapshotTesting (Point-Free) is the community layer for view-level checks —
+it has first-class Swift Testing support since v1.17.
+
+Each repository documents **concrete simulator versions, launch arguments,
+and run commands** in **`Tests/README.md`**. Maintain
+**`docs/specification/as-built/`** as the SSOT for layout and feature-map
+alignment.
+
+## Standard folder layout
+
+```text
+Tests/
+  UnitTests/            # Swift Testing — logic, view models, services (mocked dependencies)
+  SnapshotTests/         # SnapshotTesting against Swift Testing — one file per View
+  UITests/               # XCUITest — critical user journeys only (login, one core flow)
+  _Helpers/              # shared fixtures, mock APIClient, mock AuthService — not a test target itself
+  README.md              # feature map: capability -> test file -> verify status
+```
+
+## Categories (separate concerns)
+
+| Category | Role | Typical invocation | Assertions |
+|----------|------|---------------------|------------|
+| **Unit** | Logic, view models, services — mocked `APIClient`/`AuthService` | `xcodebuild test -scheme <App> -only-testing:UnitTests` | Fast, in-process, no simulator boot required beyond host process |
+| **Snapshot** | View rendering at fixed size classes / Dynamic Type sizes | Same target as Unit, record mode locally | Pixel-diff against committed references |
+| **UI** | Critical journeys only (login, one core flow) on a booted simulator | `xcodebuild test -scheme <App> -only-testing:UITests` | Simulator-driven; slow — keep this suite small |
+
+**Convention:** Do not duplicate a full login-to-detail journey in both
+Snapshot and UI tests. Snapshot proves the view renders correctly in
+isolation; UI proves the real navigation/auth wiring works end to end.
+
+## Gate ladder
+
+1. **Format** — SwiftFormat (Airbnb config), no manual formatting debates
+2. **Lint** — SwiftLint (Airbnb config), zero warnings on new code
+3. **Build** — `xcodebuild build` (or `tuist build`) for the primary scheme, Swift 6 strict concurrency must compile clean
+4. **Unit tests** — Swift Testing, must pass before any PR merges
+5. **Snapshot tests** — must pass or the PR must include updated reference images with a stated reason
+6. **Accessibility audit** — `XCUIApplication().performAccessibilityAudit()` (Xcode 15+, Apple-native, zero third-party) run at least once per critical screen in UI tests
+7. **UI tests** — the small, critical-journey suite
+
+**Closure (qualitative):** no numeric quotas on test count. Closure = the
+feature map in `Tests/README.md` is complete, as-built agrees, and every
+in-scope capability has unit and/or snapshot proof plus one UI-test journey
+if it is a critical path (login, primary navigation).
+
+## Configuration pattern
+
+- Mock `APIClient` and `AuthService` implementations live in `Tests/_Helpers/` and are injected via `withDependencies { $0.apiClient = .mock }` (`swift-dependencies` pattern) — never via subclassing or protocol conformance hacks.
+- Snapshot reference images are committed to the repo; regenerate only via the `record:` trait, never by hand-editing PNGs.
+- UI tests read simulator-safe fixture data from a launch argument or a `Tests/_Helpers` fixture — never from a live backend.
+
+## CI vs local
+
+| Layer | CI | Local |
+|-------|----|-------|
+| Format, lint, build | yes | yes |
+| Unit + snapshot tests | yes | yes |
+| Accessibility audit | yes (part of UI test suite) | yes |
+| UI tests | yes (macOS runner, booted simulator) | yes |
+
+There is no "live verify against a running backend" layer for iOS the way
+`python-services-rules` has `tests/verify/` — the closest equivalent is the
+UI test suite against a mocked/dev-stub `APIClient`, documented in
+`Tests/README.md`.
+
+## Related rules
+
+- **SDD workflow:** `spec-driven-development.mdc`
+- **Networking mocks:** `networking-api-client.mdc`
+- **Accessibility:** `design-tokens-accessibility.mdc`

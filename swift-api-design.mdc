@@ -1,0 +1,60 @@
+---
+description: Swift API Design Guidelines as the source of truth; SwiftLint/SwiftFormat (Airbnb config) as the enforcement layer only.
+globs: "**/*.swift"
+---
+
+# Swift API design & style
+
+**Primary source:** the [Swift API Design
+Guidelines](https://swift.org/documentation/api-design-guidelines) —
+Apple/Swift.org's own naming and clarity-at-the-point-of-use rules. These
+are followed as if repeated here in their entirety; this file does not
+restate them, it points to them as the actual source of truth.
+
+**Community layer:** SwiftLint + SwiftFormat, configured with the [Airbnb
+Swift Style Guide](https://airbnb.tech/opensource/swift-style-guide/)'s
+published configs, as the **automated enforcement layer only** — not a
+competing or alternative source of guidance. Airbnb's own guiding tenet is
+that "most rules should be autocorrectable"; adopt their configs verbatim
+rather than hand-tuning a bespoke rule set.
+
+## Enforcement, not debate
+
+- `.swiftlint.yml` and `.swiftformat` in the foundation scaffold are the
+  Airbnb configs, unmodified unless a specific rule conflicts with a
+  documented project need — and that conflict gets a one-line comment in
+  the config explaining why, not a silent removal.
+- Format-on-save (SwiftFormat) resolves style debates in PR review before
+  they happen — reviewers comment on logic and naming clarity, not
+  brace placement.
+- CI gate 1/2 (`testing-verify-flows.mdc`) runs format-check and lint with
+  zero tolerance for new violations; existing violations in code the PR
+  doesn't touch are not blocking.
+
+## Naming (Swift API Design Guidelines highlights relevant to app code)
+
+- Name things for **clarity at the point of use**, not brevity for its own
+  sake — `viewModel.submit(email:password:)`, not
+  `viewModel.go(_:_:)`.
+- Booleans read as assertions: `isLoading`, `hasError` — never `loading`,
+  `error` (ambiguous whether it's the boolean or the value).
+- Acronyms in names (`ID`, `URL`) are all-caps except at the very start of
+  a `lowerCamelCase` name, where they're lowercased uniformly
+  (`urlString`, not `URLString`; `userID`, not `userId`).
+
+## Airbnb tenets adopted alongside Apple's guidelines
+
+- Default `class` declarations to `final` unless subclassing is an
+  explicit design choice.
+- Prefer `guard` for early-exit precondition checks over nested `if`.
+- Prefer immutable values (`let`, `map`/`filter`/`compactMap`) over mutating
+  a collection in place.
+- Avoid `unowned` captures — prefer `weak` or capturing the needed value
+  directly.
+- Use dedicated logging (`os.Logger` per `logging-observability.mdc`)
+  instead of `print()`/`debugPrint()` anywhere in shipped code.
+
+## Related rules
+
+- **Testing/CI gates:** `testing-verify-flows.mdc`
+- **Logging:** `logging-observability.mdc`

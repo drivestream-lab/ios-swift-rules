@@ -1,0 +1,91 @@
+---
+description: Index of iOS/Swift guideline rules (modular MDC topics).
+alwaysApply: true
+---
+
+# Code guideline modules (index)
+
+These **`.mdc`** files govern **architectural patterns** for native iOS apps.
+They live in the **`ios-swift-rules`** repository and are consumed via a
+**git submodule** at each app repo's **`.cursor/rules/`** (this directory
+when mounted).
+
+**Product-specific** requirements, ADRs, screen catalogs, and env URLs
+belong in each app repo under **`docs/specification/`** and **README** —
+not in this package.
+
+## Sourcing principle
+
+Every rule below names its **primary source** first. Where Apple has an
+official position (Swift API Design Guidelines, a WWDC session, a
+Swift Evolution proposal, the HIG), that is the primary source and is
+never contradicted by a third-party convention. Third-party libraries
+(Alamofire, `swift-dependencies`, Sentry, PostHog, Airbnb's
+SwiftLint/SwiftFormat config) are the **production-composition or
+enforcement layer on top** — adopted because they solve a real problem
+better than a hand-rolled equivalent, not because Apple lacks an opinion.
+Where Apple genuinely has no opinion (product analytics has no native
+custom-event API), the module says so rather than inventing a source.
+
+## Process rules (this package)
+
+| File | Topic |
+|------|--------|
+| **`spec-driven-development.mdc`** | SDD truth hierarchy, as-built discipline, PR traceability |
+| **`testing-verify-flows.mdc`** | Swift Testing / XCUITest / snapshot methodology, gate ladder |
+| **`ios-adr.mdc`** | ADR triggers, template, and the growth path for ADR-gated features |
+
+## Architectural rules (this package)
+
+| File | Topic |
+|------|--------|
+| **`project-structure-spm.mdc`** | `Package.swift` as the base project format; Tuist as an optional modularization layer |
+| **`architecture-swiftui-state.mdc`** | SwiftUI-native state flow (`@State`/`@Observable`/`@Environment`); MVVM-C convention; Clean/TCA escape hatch |
+| **`dependency-injection.mdc`** | `@Environment`-idiom DI; `swift-dependencies` outside the view layer |
+| **`concurrency-swift6.mdc`** | Swift 6 language mode, structured concurrency, actors, `Sendable` |
+| **`networking-api-client.mdc`** | Alamofire `Session` + `RequestInterceptor` composition; typed errors |
+| **`persistence.mdc`** | SwiftData default; Core Data for legacy/complex migration |
+| **`app-lifecycle-background.mdc`** | App/Scene lifecycle, `BGTaskScheduler`, state restoration |
+| **`navigation-deep-linking.mdc`** | `NavigationStack`, Universal Links, App Intents/Siri/Spotlight |
+| **`push-notifications.mdc`** | APNs registration, `UserNotifications` handling |
+| **`swiftui-composition.mdc`** | View decomposition, `@Observable` view models, no logic in `View` |
+| **`design-tokens-accessibility.mdc`** | HIG, Dynamic Type, VoiceOver, accessibility audits |
+| **`swift-api-design.mdc`** | Swift API Design Guidelines; SwiftLint/SwiftFormat (Airbnb config) enforcement |
+| **`logging-observability.mdc`** | `os.Logger`, MetricKit, Sentry crash reporting |
+| **`no-hardcoded-strings.mdc`** | String Catalogs (`.xcstrings`) |
+| **`security-baseline-mobile.mdc`** | Keychain, biometrics, Sign in with Apple, App Transport Security |
+| **`privacy-permissions.mdc`** | Privacy manifest, runtime permissions, App Tracking Transparency |
+| **`product-analytics.mdc`** | Event-tracking convention; PostHog default, Firebase Analytics ADR-gated alternative |
+
+## Explicitly out of scope
+
+Release-pipeline mechanics, a handful of product-specific feature
+categories, and other-platform companion apps are intentionally not
+covered here — see the README's "Explicitly out of scope" table and
+`ios-adr.mdc`'s growth path for how a scoped addition gets adopted when a
+product actually needs one.
+
+## Per-repository product documentation
+
+Each app repo should provide (not in this package):
+
+| Path | Purpose |
+|------|---------|
+| **`docs/specification/product/`** | Requirements, capabilities, features |
+| **`docs/specification/adr/`** | Architecture decision records |
+| **`docs/specification/as-built/`** | What is live today |
+| **`Tests/README.md`** | Verify/debug commands, feature map |
+| **`README.md`** | Setup, run commands |
+
+## Cross-project conventions
+
+- **Do not** add product features or screen names to shared **`.mdc`** files — extend **`docs/specification/`** in the consumer repo.
+- **Do not** edit **`.cursor/rules/`** in consumer repos — propose changes via PR on the upstream `ios-swift-rules` repository.
+- **Do not** add release/signing/CI-pipeline content to **`.mdc`** files — enforced by `scripts/check_mdc_boundary.sh`.
+- **No emojis** in code, logs, or UI copy; use `os.Logger` levels (`.debug`/`.info`/`.error`/`.fault`) instead of emoji status markers.
+
+## Where to start
+
+1. **`architecture-swiftui-state.mdc`** and **`dependency-injection.mdc`** for structure and composition.
+2. **`spec-driven-development.mdc`** before changing any behavior.
+3. Consumer repo **`docs/specification/`** when the task changes behavior, screens, or integrations.

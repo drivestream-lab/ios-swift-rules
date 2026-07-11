@@ -1,0 +1,78 @@
+---
+description: Package.swift as the base project format; Tuist as an optional modularization layer once module count justifies it.
+alwaysApply: true
+---
+
+# Project structure
+
+**Primary source:** Swift Package Manager / `Package.swift` — Apple's own
+native project format. Xcode can open a `Package.swift` directly; this is
+the base every app in this constitution starts from.
+
+**Community layer:** Tuist as an optional modularization layer once module
+count and team size justify it (explicit dependency graph, build caching,
+scaffolding templates). Tuist generates standard Xcode projects — it does
+not replace or compete with SPM, it sits on top of it.
+
+## Default layout (single module, day 0)
+
+```text
+<App>/
+  App/                  # entry point, App/Scene lifecycle, composition root
+  Features/
+    Login/
+    <Feature>/
+  Core/
+    Logging/
+    Networking/
+    Auth/
+    DependencyInjection/
+    Persistence/
+  DesignSystem/          # tokens, reusable SwiftUI components
+  Tests/
+```
+
+## When to introduce Tuist
+
+Introduce Tuist (via an ADR, per `ios-adr.mdc`) when **any** of:
+
+- The app has grown past ~3 feature modules and Xcode indexing/build times
+  are visibly degrading
+- More than 2 engineers are regularly hitting `.pbxproj` merge conflicts
+- A feature needs to be built/tested in isolation (Tuist's Focus mode)
+
+When adopted, `Project.swift` defines the target graph:
+
+```text
+Targets:
+  App                    # depends on: every Feature, Core, DesignSystem
+  Features/<Feature>     # depends on: Core, DesignSystem
+  Core                   # depends on: nothing outside Core
+  DesignSystem           # depends on: nothing outside DesignSystem
+```
+
+## Module boundary rules
+
+- **`Core/`** never imports from `Features/`. If a Core service needs
+  feature-specific behavior, invert the dependency (protocol in Core,
+  implementation in the feature).
+- **`Features/<A>/`** does not import `Features/<B>/` directly. Shared
+  behavior between features moves to `Core/` or `DesignSystem/`.
+- **`App/`** is the only target allowed to construct the DI container and
+  wire feature entry points together.
+- Changing this graph (new Tuist target, new package dependency edge) once
+  established requires an ADR (`ios-adr.mdc` trigger #8).
+
+## Dependency pinning
+
+- Pin third-party SPM dependencies to an exact version or a `.upToNextMinor`
+  range in `Package.swift` / Tuist's `Dependencies.swift` — never a branch
+  reference in a shipped app.
+- Review and bump dependency versions deliberately; do not let Xcode's
+  "Update to Latest Package Versions" run unreviewed in CI.
+
+## Related rules
+
+- **Architecture:** `architecture-swiftui-state.mdc`
+- **DI:** `dependency-injection.mdc`
+- **ADR triggers:** `ios-adr.mdc`

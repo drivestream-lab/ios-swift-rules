@@ -1,0 +1,72 @@
+---
+description: Human Interface Guidelines + Dynamic Type/VoiceOver + accessibility audits, semantic design tokens.
+globs: "**/*.swift"
+---
+
+# Design tokens & accessibility
+
+**Primary source:** Apple's Human Interface Guidelines, plus the Dynamic
+Type (`Font` text styles, `@ScaledMetric`), VoiceOver (`accessibilityLabel`,
+`accessibilityTraits`, etc.) and `XCUIApplication().performAccessibilityAudit()`
+(Xcode 15+) APIs — all Apple-native.
+
+**Community layer:** semantic token naming convention below, mirroring the
+same intent as `nextjs-bff-rules`' `tailwind-design-tokens.mdc` — not a
+third-party token library.
+
+## Semantic tokens, not raw values
+
+- Colors, spacing, and typography are referenced through named semantic
+  tokens defined once in `DesignSystem/Tokens/` (e.g. `Color.appPrimary`,
+  `Spacing.medium`, `Font.appBody`) — never raw hex literals or magic
+  numbers scattered across features.
+- Tokens map to an `Asset Catalog` color set (so they automatically adapt
+  to light/dark mode and increased-contrast accessibility settings) rather
+  than hard-coded `Color(red:green:blue:)` values.
+
+## Dynamic Type
+
+- Use semantic `Font` text styles (`.body`, `.headline`, etc.) or
+  `@ScaledMetric` for custom sizes — never a fixed point size that ignores
+  the user's preferred text size.
+- Test layouts at the largest accessibility Dynamic Type size
+  (AX5) during development, not only at the default size — this is the
+  single most common accessibility regression in SwiftUI apps.
+
+## VoiceOver
+
+- Every interactive element has a meaningful `accessibilityLabel` — icon-only
+  buttons especially, since VoiceOver otherwise reads the SF Symbol's raw
+  name.
+- Group decorative/redundant child elements with
+  `.accessibilityElement(children: .combine)` so VoiceOver doesn't read a
+  card's contents as five disconnected fragments.
+- Images that are purely decorative are marked
+  `.accessibilityHidden(true)` — do not leave VoiceOver announcing
+  meaningless decoration.
+
+## Accessibility audits (Apple-native, zero third-party)
+
+- Run `XCUIApplication().performAccessibilityAudit()` in at least one
+  UI test per critical screen (`testing-verify-flows.mdc` gate 6). It
+  catches missing labels, insufficient contrast, and hit-target size
+  issues automatically — use it instead of (not in addition to) a manual
+  checklist for these categories.
+- Minimum tappable hit target is 44x44pt per HIG — `.frame(minWidth: 44, minHeight: 44)`
+  on custom controls that are visually smaller than that.
+
+## Anti-patterns
+
+- **Raw `Color(red:green:blue:)` or hex strings** inline in a `View`
+  instead of a semantic token.
+- **Fixed `.font(.system(size: 14))`** instead of a semantic text style or
+  `@ScaledMetric`.
+- **Icon-only buttons with no `accessibilityLabel`.**
+- **Disabling the accessibility audit** in CI instead of fixing the
+  underlying issue it flags.
+
+## Related rules
+
+- **View composition:** `swiftui-composition.mdc`
+- **Testing:** `testing-verify-flows.mdc`
+- **Localization:** `no-hardcoded-strings.mdc`

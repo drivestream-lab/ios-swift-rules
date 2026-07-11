@@ -1,0 +1,72 @@
+---
+description: App/Scene lifecycle, BGTaskScheduler background execution, and state restoration — fully Apple-native.
+alwaysApply: true
+---
+
+# App lifecycle & background execution
+
+**Primary source:** the `App`/`Scene` lifecycle protocols, `ScenePhase`,
+and `BGTaskScheduler` — all Apple/Swift.org native APIs. No third-party
+layer is needed here.
+
+## App/Scene lifecycle
+
+- The app entry point is a `App`-conforming struct in `App/`; scene setup
+  and top-level DI wiring happen there, not scattered across
+  `AppDelegate`-era hooks unless a specific API (push notification
+  registration callbacks, some third-party SDK init) requires the
+  `UIApplicationDelegateAdaptor` bridge.
+- Observe `@Environment(\.scenePhase)` for foreground/background/inactive
+  transitions instead of relying on legacy `applicationDidBecomeActive`-style
+  delegate methods, unless a bridged delegate callback is the only API
+  available for a specific integration (e.g. some push/notification SDKs).
+- **On `.background`:** persist any in-flight user input (draft state) via
+  the `Core/Persistence` layer, and stop any polling/timers that don't need
+  to run off-screen.
+- **On `.active` (returning to foreground):** re-validate the session token
+  is not expired (`security-baseline-mobile.mdc`) before resuming a screen
+  that shows authenticated data — do not assume a token is still valid
+  just because the app didn't fully terminate.
+
+## Background execution
+
+- Register background tasks (refresh, processing) via `BGTaskScheduler`
+  with a task identifier declared in `Info.plist`'s
+  `BGTaskSchedulerPermittedIdentifiers` — not silently expecting
+  best-effort background time without registration.
+- Every scheduled `BGTask` has an explicit **expiration handler** that
+  cancels in-flight work and calls `task.setTaskCompleted(success:)` —
+  a task that never completes gets the app deprioritized for future
+  background execution by the system.
+- Background work goes through the same `APIClient`/`Core` services as
+  foreground work — no separate background-only networking path.
+- Background tasks are ADR-worthy only when they introduce a **new**
+  category of background work (e.g. background sync); scheduling an
+  already-established refresh task for a new data type is not.
+
+## State restoration
+
+- Use `SceneStorage`/`@AppStorage` for lightweight UI state that should
+  survive app termination (selected tab, scroll position) — not for
+  anything security-sensitive (tokens, PII), which belongs in the Keychain
+  (`security-baseline-mobile.mdc`).
+- Navigation state (the typed route path from
+  `architecture-swiftui-state.mdc`) is `Codable` so it can be restored
+  after termination without redesigning the navigation model per feature.
+
+## Anti-patterns
+
+- **Polling loops (`Timer`/`DispatchQueue.asyncAfter` in a while-true style)
+  that keep running in the background** without registering the work via
+  `BGTaskScheduler` — the system will suspend or kill the process
+  regardless of the app's intent.
+- **Assuming background time is unlimited** — always design for the
+  expiration handler firing before work completes.
+- **Storing tokens or PII in `@AppStorage`/`UserDefaults`** — see
+  `security-baseline-mobile.mdc`.
+
+## Related rules
+
+- **Security/session validity:** `security-baseline-mobile.mdc`
+- **Persistence:** `persistence.mdc`
+- **Navigation state:** `navigation-deep-linking.mdc`

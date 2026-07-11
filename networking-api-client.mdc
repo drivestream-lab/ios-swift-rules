@@ -1,0 +1,111 @@
+---
+description: One real Alamofire-backed API client — auth injection, correlation id, timing log, typed errors, token-refresh retry. No ad-hoc URLSession calls at call sites.
+alwaysApply: true
+---
+
+# Networking / API client
+
+**Primary source:** `URLSession` — Apple's native HTTP transport underneath
+everything, including Alamofire itself.
+
+**Community layer:** Alamofire's `Session` + `RequestInterceptor`
+(`RequestAdapter` + `RequestRetrier`) as the production-composition layer —
+42k+ stars, actively maintained, purpose-built for exactly the composition
+this rule requires. Do not hand-roll an equivalent wrapper around raw
+`URLSession`. Moya is an optional, ADR-gated layer on top once endpoint
+count justifies its stricter enum-based structure (`ios-adr.mdc`).
+
+## One client, not scattered calls
+
+Every network call in the app goes through a single `APIClient` protocol,
+injected via `swift-dependencies` (`dependency-injection.mdc`). No feature
+constructs its own `URLSession`/`Alamofire.Session` or calls
+`AF.request(...)` directly.
+
+```swift
+protocol APIClient: Sendable {
+    func request<T: Decodable>(_ endpoint: some Endpoint) async throws -> T
+}
+```
+
+## Live implementation
+
+`LiveAPIClient` wraps an Alamofire `Session` configured with a composed
+`Interceptor`:
+
+```swift
+let interceptor = Interceptor(
+    adapters: [AuthAdapter(tokenStore: tokenStore), CorrelationIdAdapter(), LoggingAdapter(logger: logger)],
+    retriers: [TokenRefreshRetrier(authService: authService)]
+)
+let session = Session(interceptor: interceptor)
+```
+
+- **`AuthAdapter`** injects `Authorization: Bearer <token>` from the current
+  session token (`security-baseline-mobile.mdc` for Keychain storage).
+- **`CorrelationIdAdapter`** injects an `X-Correlation-Id` header, sourced
+  from the same `@TaskLocal` correlation id used by logging
+  (`logging-observability.mdc`) — so a single id ties a user action to both
+  the client-side log and the request the backend receives.
+- **`LoggingAdapter`** logs method, path, status, and duration around every
+  request through the app's `AppLogger` — never `print()`.
+- **`TokenRefreshRetrier`** catches `401` responses, serializes concurrent
+  refresh attempts through an `actor` (never a `DispatchSemaphore`, per
+  `concurrency-swift6.mdc`), and retries the original request once with the
+  new token. On refresh failure, it triggers `AuthService`'s logout path —
+  call sites never handle `401` individually.
+
+## Typed errors
+
+```swift
+enum APIError: Error {
+    case unauthorized
+    case network(underlying: Error)
+    case decoding(underlying: Error)
+    case server(statusCode: Int, body: Data?)
+}
+```
+
+- `LiveAPIClient` maps every Alamofire/URLSession failure into `APIError` —
+  view models and services never inspect raw `AFError`/`URLError` cases.
+- View models render error state from `APIError`, not from ad-hoc string
+  matching on error descriptions.
+
+## Endpoint definition
+
+```swift
+protocol Endpoint {
+    var path: String { get }
+    var method: HTTPMethod { get }
+    var parameters: Parameters? { get }
+}
+```
+
+- One `Endpoint` type per request, grouped by upstream service/feature —
+  mirrors `nextjs-bff-rules`' "BFF folder layout by upstream service"
+  convention.
+- Endpoints are pure data — no networking logic lives on the `Endpoint`
+  itself; `LiveAPIClient` interprets it.
+
+## Testing
+
+- `MockAPIClient` (in `Tests/_Helpers/`) returns a fixed `Result<T, APIError>`
+  per test — no real network calls in unit or snapshot tests.
+- `TokenRefreshRetrier`'s single-flight behavior gets its own unit test
+  simulating concurrent `401`s to prove only one refresh call fires.
+
+## Anti-patterns
+
+- **`URLSession.shared.data(for:)` calls scattered across features** —
+  always through `APIClient`.
+- **Handling `401` locally in a view model** instead of relying on
+  `TokenRefreshRetrier` + `AuthService`'s centralized logout.
+- **String-based header/URL construction** duplicated per feature instead
+  of a shared `Endpoint` + base URL configuration.
+
+## Related rules
+
+- **DI:** `dependency-injection.mdc`
+- **Logging/correlation:** `logging-observability.mdc`
+- **Auth/Keychain:** `security-baseline-mobile.mdc`
+- **Concurrency:** `concurrency-swift6.mdc`
